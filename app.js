@@ -5,16 +5,11 @@ const PAST_DAYS = 92; // the most history Open-Meteo's forecast API gives
 let state = { lat: null, lon: null, name: '', data: null };
 let map, marker;
 
-/* ---------------- Tabs ---------------- */
-document.querySelectorAll('.tabs button').forEach((b) => {
-  b.addEventListener('click', () => showTab(b.dataset.tab));
-});
-function showTab(name) {
-  document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + name));
-  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
-  if (name === 'check' && map) setTimeout(() => map.invalidateSize(), 50);
-  window.scrollTo(0, 0);
-}
+/* ---------------- Header: solid once you scroll past the hero ---------------- */
+const topBar = document.querySelector('.top');
+const onScroll = () => topBar.classList.toggle('scrolled', scrollY > innerHeight * .6);
+addEventListener('scroll', onScroll, { passive: true });
+onScroll();
 
 /* ---------------- Online / offline ---------------- */
 function updateNet() { $('net').hidden = navigator.onLine; }
@@ -25,7 +20,8 @@ updateNet();
 /* ---------------- Map ---------------- */
 function initMap() {
   if (typeof L === 'undefined') { $('map').innerHTML = '<p class="hint" style="padding:12px">Map unavailable offline. Use search or your location.</p>'; return; }
-  map = L.map('map', { zoomControl: true }).setView([46.5, -94], 4);
+  map = L.map('map', { zoomControl: true, scrollWheelZoom: false }).setView([46.5, -94], 4);
+  // Free OpenStreetMap tiles, turned into a dark map with a CSS filter (see .leaflet-tile-pane).
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 18,
     attribution: '&copy; OpenStreetMap contributors',
@@ -34,7 +30,8 @@ function initMap() {
 }
 function placeMarker(lat, lon) {
   if (!map) return;
-  if (marker) marker.setLatLng([lat, lon]); else marker = L.marker([lat, lon]).addTo(map);
+  if (marker) marker.setLatLng([lat, lon]);
+  else marker = L.circleMarker([lat, lon], { radius: 9, color: '#edeae4', weight: 1.5, fillColor: '#bfe9ff', fillOpacity: .9 }).addTo(map);
   map.setView([lat, lon], Math.max(map.getZoom(), 11));
 }
 
@@ -109,16 +106,16 @@ function render() {
   const cm = today.cm;
 
   $('result').hidden = false;
-  $('place').textContent = '📍 ' + state.name;
+  $('place').textContent = state.name + ' · estimated today';
   $('thick').textContent = cm.toFixed(1);
-  $('thickIn').textContent = `≈ ${Ice.toInches(cm).toFixed(1)} inches of clear ice (estimated)`;
+  $('thickIn').textContent = `≈ ${Ice.toInches(cm).toFixed(1)} inches of clear ice`;
 
   const v = Ice.verdict(cm);
   $('verdict').className = 'verdict ' + v.cls;
   $('verdict').innerHTML = `${v.title}<small>${v.note}</small>`;
 
   $('loads').innerHTML = Ice.LOADS.map((l) =>
-    `<li class="${cm >= l.cm ? '' : 'no'}">${l.icon} ${l.label} <small>(${l.cm}+ cm)</small></li>`).join('');
+    `<div class="${cm >= l.cm ? 'ok' : 'no'}"><span class="label">${l.label}</span><b>${l.cm} cm</b></div>`).join('');
 
   drawIce(cm);
   drawChart(s, todayIdx);
@@ -137,7 +134,16 @@ function render() {
        <b>${today.fdd.toFixed(0)} freezing degree days</b>.</p>
     <p>Stefan's equation: <code>h = α × √FDD = ${alpha} × √${today.fdd.toFixed(0)} = ${cm.toFixed(1)} cm</code></p>
     <p>α = ${alpha} because you chose "${$('cover').selectedOptions[0].text}".</p>`;
+
+  // Glass card: the last reading, unless the user closed it.
+  if (!glassClosed) {
+    $('glassText').textContent = `${state.name.split(',')[0]}: ${cm.toFixed(1)} cm, ${diff > 0.5 ? 'growing' : diff < -0.5 ? 'thinning' : 'steady'}.`;
+    $('glassSub').textContent = `${v.title} · about ${end.cm.toFixed(1)} cm in 7 days`;
+    $('glass').hidden = false;
+  }
 }
+let glassClosed = false;
+$('glassClose').addEventListener('click', () => { glassClosed = true; $('glass').hidden = true; });
 
 /* ---------------- Ice cross-section ---------------- */
 function drawIce(cm) {
@@ -148,19 +154,28 @@ function drawIce(cm) {
   const marks = [10, 20, 30].map((m) => {
     const y = top + m * scale;
     if (y > 145) return '';
-    return `<line x1="250" x2="318" y1="${y}" y2="${y}" stroke="#ffffff55" stroke-dasharray="3 3"/>
-            <text x="316" y="${y - 3}" fill="#9bb8cc" font-size="10" text-anchor="end">${m} cm</text>`;
+    const onIce = y < top + h;                           // dark marks on ice, light marks in water
+    const c = onIce ? 'rgba(2,7,12,.55)' : 'rgba(237,234,228,.55)';
+    return `<line x1="230" x2="318" y1="${y}" y2="${y}" stroke="${c}" stroke-dasharray="2 3"/>
+            <text x="314" y="${y - 3}" fill="${c}" font-size="7" letter-spacing="1.5" text-anchor="end" font-family="Jost">${m} CM</text>`;
   }).join('');
   const safe = cm >= 10;
+  // A walking figure stands on the ice, or a warning sits above thin ice.
+  const figure = safe
+    ? `<g stroke="#edeae4" stroke-width="1.4" fill="none" stroke-linecap="round" transform="translate(60 ${top - 26})"><circle cx="6" cy="3" r="2.6" fill="#edeae4" stroke="none"/><path d="M6 6v9M6 15l-4 9M6 15l4 9M6 9l-5 4M6 9l5 3"/></g>`
+    : `<text x="60" y="${top - 10}" fill="#ff9b8a" font-size="10" letter-spacing="2" font-family="Jost">TOO THIN</text>`;
   svg.innerHTML = `
-    <rect x="0" y="0" width="320" height="${top}" fill="#0f2a40"/>
-    <rect x="0" y="${top}" width="320" height="${150 - top}" fill="#0d4a73"/>
-    <rect x="0" y="${top}" width="320" height="${h}" fill="#cfeeff"/>
-    ${h > 0 ? `<rect x="0" y="${top}" width="320" height="${Math.min(4, h)}" fill="#ffffff"/>` : ''}
-    ${!safe && h > 0 ? `<path d="M150 ${top} l8 ${h * .4} l-6 ${h * .3} l7 ${h * .3}" stroke="#0b1d2e" stroke-width="1.5" fill="none"/>` : ''}
-    <text x="40" y="${top - 6}" font-size="30">${safe ? '🚶' : '⚠️'}</text>
-    <text x="12" y="${top + h + 18}" fill="#cfeeff" font-size="11">water</text>
-    ${h > 14 ? `<text x="12" y="${top + h / 2 + 4}" fill="#0b1d2e" font-size="11" font-weight="700">ice ${cm.toFixed(1)} cm</text>` : ''}
+    <defs>
+      <linearGradient id="gIce" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4fbff"/><stop offset="1" stop-color="#9fd6f2"/></linearGradient>
+      <linearGradient id="gWater" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d2b45"/><stop offset="1" stop-color="#02070c"/></linearGradient>
+    </defs>
+    <rect x="0" y="0" width="320" height="${top}" fill="#050505"/>
+    <rect x="0" y="${top}" width="320" height="${150 - top}" fill="url(#gWater)"/>
+    <rect x="0" y="${top}" width="320" height="${h}" fill="url(#gIce)" opacity=".92"/>
+    ${!safe && h > 0 ? `<path d="M150 ${top} l8 ${h * .4} l-6 ${h * .3} l7 ${h * .3}" stroke="#02070c" stroke-width="1.2" fill="none"/>` : ''}
+    ${figure}
+    <text x="12" y="${top + h + 16}" fill="rgba(237,234,228,.55)" font-size="7" letter-spacing="2" font-family="Jost">WATER</text>
+    ${h > 14 ? `<text x="12" y="${top + h / 2 + 4}" fill="#02070c" font-size="11" font-family="Cormorant" font-style="italic">ice, ${cm.toFixed(1)} cm</text>` : ''}
     ${marks}`;
 }
 
@@ -175,21 +190,23 @@ function drawChart(s, todayIdx) {
   const past = s.slice(0, todayIdx + 1);
   const fut = s.slice(todayIdx);
   const ticks = [0, Math.round(max / 2), Math.round(max)].map((v) =>
-    `<text x="${pl - 4}" y="${y(v) + 3}" fill="#9bb8cc" font-size="9" text-anchor="end">${v}</text>
-     <line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#ffffff14"/>`).join('');
-  const fmt = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    `<text x="${pl - 6}" y="${y(v) + 2.5}" fill="rgba(237,234,228,.5)" font-size="7" text-anchor="end" font-family="Jost">${v}</text>
+     <line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(237,234,228,.08)"/>`).join('');
+  const fmt = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toUpperCase();
   svg.innerHTML = `
+    <defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bfe9ff" stop-opacity=".35"/><stop offset="1" stop-color="#bfe9ff" stop-opacity="0"/></linearGradient></defs>
     ${ticks}
-    <line x1="${pl}" x2="${W - pr}" y1="${y(10)}" y2="${y(10)}" stroke="#ff4d4d" stroke-dasharray="4 3"/>
-    <text x="${W - pr}" y="${y(10) - 3}" fill="#ff8a8a" font-size="9" text-anchor="end">10 cm: walking minimum</text>
-    <path d="${path(past, 0)} L${x(todayIdx)},${y(0)} L${x(0)},${y(0)} Z" fill="#8fd3f433"/>
-    <path d="${path(past, 0)}" stroke="#8fd3f4" stroke-width="2.2" fill="none"/>
-    <path d="${path(fut, todayIdx)}" stroke="#ffc247" stroke-width="2.2" fill="none" stroke-dasharray="4 3"/>
-    <line x1="${x(todayIdx)}" x2="${x(todayIdx)}" y1="${pt}" y2="${H - pb}" stroke="#ffffff66"/>
-    <circle cx="${x(todayIdx)}" cy="${y(s[todayIdx].cm)}" r="4" fill="#fff"/>
-    <text x="${pl}" y="${H - 6}" fill="#9bb8cc" font-size="9">${fmt(s[0].date)}</text>
-    <text x="${x(todayIdx) - 4}" y="${H - 6}" fill="#fff" font-size="9" text-anchor="end">Today</text>
-    <text x="${x(todayIdx) - 4}" y="${pt + 8}" fill="#ffc247" font-size="9" text-anchor="end">forecast →</text>`;
+    <line x1="${pl}" x2="${W - pr}" y1="${y(10)}" y2="${y(10)}" stroke="#ff9b8a" stroke-opacity=".7" stroke-dasharray="2 3"/>
+    <text x="${pl + 4}" y="${y(10) - 4}" fill="#ff9b8a" font-size="7" letter-spacing="1.5" font-family="Jost">10 CM · WALKING MINIMUM</text>
+    <path d="${path(past, 0)} L${x(todayIdx)},${y(0)} L${x(0)},${y(0)} Z" fill="url(#gArea)"/>
+    <path d="${path(past, 0)}" stroke="#bfe9ff" stroke-width="1.4" fill="none"/>
+    <path d="${path(fut, todayIdx)}" stroke="#edeae4" stroke-width="1.4" fill="none" stroke-dasharray="2 3"/>
+    <line x1="${x(todayIdx)}" x2="${x(todayIdx)}" y1="${pt}" y2="${H - pb}" stroke="rgba(237,234,228,.3)"/>
+    <circle cx="${x(todayIdx)}" cy="${y(s[todayIdx].cm)}" r="3.5" fill="#fff"/>
+    <circle cx="${x(todayIdx)}" cy="${y(s[todayIdx].cm)}" r="8" fill="none" stroke="#fff" stroke-opacity=".3"/>
+    <text x="${pl}" y="${H - 6}" fill="rgba(237,234,228,.5)" font-size="7" letter-spacing="1.5" font-family="Jost">${fmt(s[0].date)}</text>
+    <text x="${x(todayIdx) - 4}" y="${H - 6}" fill="#edeae4" font-size="7" letter-spacing="1.5" text-anchor="end" font-family="Jost">TODAY</text>
+    <text x="${x(todayIdx) - 4}" y="${pt + 6}" fill="rgba(237,234,228,.7)" font-size="7" letter-spacing="1.5" text-anchor="end" font-family="Jost">FORECAST →</text>`;
 }
 
 /* ---------------- Manual measurement ---------------- */
