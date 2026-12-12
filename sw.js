@@ -1,7 +1,7 @@
 // Offline support: cache the app itself, use network-first for weather data.
-const CACHE = 'thin-ice-v1';
+const CACHE = 'thin-ice-v2';
 const SHELL = [
-  './', 'index.html', 'style.css', 'ice.js', 'app.js', 'icon.svg', 'manifest.json',
+  './', 'index.html', 'style.css', 'ice.js', 'vortex.js', 'app.js', 'icon.svg', 'manifest.json',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
 ];
@@ -29,6 +29,15 @@ self.addEventListener('fetch', (e) => {
       fetch(e.request)
         .then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return res; })
         .catch(() => caches.match(e.request))
+    );
+    return;
+  }
+  // Fonts: cache the first time they load, then serve from cache (works offline).
+  if (url.hostname.includes('fonts.googleapis.com') || url.hostname.includes('fonts.gstatic.com')) {
+    e.respondWith(
+      caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+        const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return res;
+      }))
     );
     return;
   }
