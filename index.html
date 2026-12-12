@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1d2e">
+  <meta name="description" content="Thin Ice estimates how thick lake ice is from real weather data, and guides you if someone falls through.">
+  <title>Thin Ice — Is it safe to walk on?</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="icon.svg" alt="" width="32" height="32">
+      <div>
+        <h1>Thin Ice</h1>
+        <p>Know before you go out on the ice.</p>
+      </div>
+    </div>
+    <span id="net" class="net" hidden>Offline</span>
+  </header>
+
+  <main>
+    <!-- ============ CHECK ICE ============ -->
+    <section id="tab-check" class="tab active" aria-labelledby="h-check">
+      <h2 id="h-check" class="sr-only">Check the ice</h2>
+
+      <form id="search" class="search" autocomplete="off">
+        <input id="q" type="search" placeholder="Search a lake or town…" aria-label="Lake or town name">
+        <button type="submit" class="btn">Search</button>
+      </form>
+      <ul id="results" class="results" hidden></ul>
+      <button id="locate" class="btn ghost full" type="button">📍 Use my location</button>
+
+      <div id="map" class="map" aria-label="Map. Tap to choose a spot on the ice."></div>
+      <p class="hint">Tap the map on any lake to check it.</p>
+
+      <label class="field">
+        <span>What does the ice surface look like?</span>
+        <select id="cover">
+          <option value="2.7">Clear, windswept, no snow</option>
+          <option value="2.0" selected>A little snow on top (most lakes)</option>
+          <option value="1.4">Deep snow on top (insulates, slows growth)</option>
+          <option value="1.0">River or moving water</option>
+        </select>
+      </label>
+
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+
+      <article id="result" class="card result" hidden>
+        <p class="place" id="place"></p>
+        <div class="big">
+          <div>
+            <span class="num" id="thick">–</span><span class="unit">cm</span>
+            <p class="sub" id="thickIn"></p>
+          </div>
+          <div id="verdict" class="verdict"></div>
+        </div>
+        <svg id="iceSvg" class="ice-svg" viewBox="0 0 320 150" role="img" aria-label="Cross-section of the ice"></svg>
+        <ul id="loads" class="loads"></ul>
+
+        <h3>Ice over time</h3>
+        <svg id="chart" class="chart" viewBox="0 0 320 160" role="img" aria-label="Estimated ice thickness over the last 60 days and next 7"></svg>
+        <p class="sub" id="trend"></p>
+
+        <details class="how">
+          <summary>How did we work this out?</summary>
+          <div id="howBody"></div>
+        </details>
+      </article>
+
+      <article class="card">
+        <h3>Measured it yourself?</h3>
+        <p class="sub">Drill or chisel a test hole and measure. Real measurements always beat estimates.</p>
+        <form id="manual" class="row">
+          <input id="mval" type="number" min="0" step="0.5" inputmode="decimal" placeholder="Thickness" aria-label="Measured thickness">
+          <select id="munit" aria-label="Unit"><option value="cm">cm</option><option value="in">in</option></select>
+          <label class="chk"><input id="mwhite" type="checkbox"> White / cloudy ice</label>
+          <button class="btn" type="submit">Check</button>
+        </form>
+        <div id="mres"></div>
+      </article>
+
+      <p class="disclaimer">⚠️ Estimates only. Ice is never 100% safe. Thickness varies across a lake: it's thinner near inlets, outlets, docks, reeds and springs. Always check with a test hole and never go out alone.</p>
+    </section>
+
+    <!-- ============ FELL IN ============ -->
+    <section id="tab-fell" class="tab" aria-labelledby="h-fell">
+      <h2 id="h-fell">Fell through the ice?</h2>
+      <p>Stay calm. You have more time than you think. Press the button and follow each step.</p>
+      <button id="startSos" class="sos" type="button">I FELL THROUGH</button>
+      <p class="sub center">Starts the 1-10-1 survival timer and keeps the screen on.</p>
+    </section>
+
+    <!-- ============ HELP SOMEONE ============ -->
+    <section id="tab-help" class="tab" aria-labelledby="h-help">
+      <h2 id="h-help">Someone fell in</h2>
+      <p class="lead">Don't become a second victim. Most rescuers who run onto the ice fall through too.</p>
+      <div class="actions">
+        <a class="btn red" href="tel:911">Call 911</a>
+        <a class="btn red" href="tel:112">Call 112</a>
+        <button class="btn" type="button" id="shareLoc2">Text my location</button>
+      </div>
+      <ol class="steps">
+        <li><b>Shout</b> to them: "Kick your legs, I'm getting help!" It keeps them calm and moving.</li>
+        <li><b>Reach</b> from shore. Lie down and use a branch, pole, ladder, scarf or jacket. Never use your hand.</li>
+        <li><b>Throw</b> something that floats or a rope. Tell them to grab it and kick while you pull.</li>
+        <li><b>Row</b>: if a boat is nearby, push it out across the ice in front of you.</li>
+        <li><b>Don't go.</b> Only go out if trained, and spread your weight by lying flat.</li>
+        <li>Once out: get them <b>off the ice</b>, remove wet clothes, wrap in dry layers and warm the <b>chest first</b>, not the arms and legs.</li>
+      </ol>
+    </section>
+
+    <!-- ============ ABOUT ============ -->
+    <section id="tab-about" class="tab" aria-labelledby="h-about">
+      <h2 id="h-about">The science</h2>
+      <article class="card">
+        <h3>Freezing degree days</h3>
+        <p>Every day the average temperature is below 0 °C, the lake loses heat. We add up how far below freezing each day was. Five days at −10 °C counts as 50 freezing degree days. Warm days subtract.</p>
+      </article>
+      <article class="card">
+        <h3>Stefan's equation</h3>
+        <p class="formula">h = α × √FDD</p>
+        <p>Josef Stefan worked this out in 1891. Ice grows fast at first, then slower, because thick ice insulates the water underneath. <b>α</b> depends on conditions: snow on top acts like a blanket and slows growth, and moving water grows ice much more slowly.</p>
+      </article>
+      <article class="card">
+        <h3>Safe thickness (clear ice)</h3>
+        <table class="tbl">
+          <tr><td>Under 10 cm (4 in)</td><td>Stay off</td></tr>
+          <tr><td>10 cm (4 in)</td><td>Walking, ice fishing</td></tr>
+          <tr><td>13–18 cm (5–7 in)</td><td>Snowmobile / ATV</td></tr>
+          <tr><td>20–30 cm (8–12 in)</td><td>Car</td></tr>
+          <tr><td>30–38 cm (12–15 in)</td><td>Pickup truck</td></tr>
+        </table>
+        <p class="sub">White or snow ice is about half as strong, so double these numbers.</p>
+      </article>
+      <article class="card">
+        <h3>The 1-10-1 rule</h3>
+        <p><b>1 minute</b> of cold-shock gasping: control your breathing. <b>10 minutes</b> of useful muscle movement: get out now. Up to <b>1 hour</b> before hypothermia makes you pass out.</p>
+      </article>
+      <p class="sub">Weather data: Open-Meteo. Map: OpenStreetMap. Thickness guide based on common guidance from North American natural-resource agencies. This app is a learning and awareness tool, not a guarantee of safety.</p>
+    </section>
+  </main>
+
+  <!-- SOS overlay -->
+  <div id="sos" class="sos-screen" hidden role="dialog" aria-modal="true" aria-labelledby="sosTitle">
+    <div class="ring-wrap">
+      <svg viewBox="0 0 120 120" class="ring"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle id="ringFg" cx="60" cy="60" r="52" class="ring-fg"/></svg>
+      <div class="ring-text"><span id="sosClock">0:00</span><small id="sosPhaseLeft"></small></div>
+    </div>
+    <h2 id="sosTitle">Breathe</h2>
+    <p id="sosBody" class="sos-body"></p>
+    <ul id="sosSteps" class="sos-steps"></ul>
+    <div class="actions">
+      <a class="btn red" href="tel:911">Call 911</a>
+      <a class="btn red" href="tel:112">Call 112</a>
+      <button class="btn" type="button" id="shareLoc">Text my location</button>
+    </div>
+    <button id="outBtn" class="btn ghost full" type="button">I'm out of the water</button>
+    <button id="stopSos" class="link" type="button">Close</button>
+  </div>
+
+  <nav class="tabs" aria-label="Sections">
+    <button data-tab="check" class="on" type="button"><span>🧊</span>Check ice</button>
+    <button data-tab="fell" type="button" class="danger"><span>🆘</span>Fell in</button>
+    <button data-tab="help" type="button"><span>🛟</span>Help someone</button>
+    <button data-tab="about" type="button"><span>📘</span>Science</button>
+  </nav>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="ice.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
